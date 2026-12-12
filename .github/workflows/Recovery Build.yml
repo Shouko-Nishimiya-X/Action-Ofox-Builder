@@ -216,7 +216,7 @@ jobs:
         HAS_DEFAULT=false
         for dir in "${SEARCH_DIRS[@]}"; do
           [ -d "$dir" ] || continue
-          if grep -RqsE --include='*.mk' '^[[:space:]]*TW_FORCE_KEYMASTER_VER[[:space:]]*[:?+]?=[[:space:]]*true([[:space:]]|$)' "$dir"; then
+          if grep -RqsE --include='*.mk' '^[[:space:]]*TW_FORCE_KEYMASTER_VER[[:space:]]*[:?+]?=[[:space:]]*[^#[:space:]]+' "$dir"; then
             HAS_FORCE=true
           fi
           if grep -RqsE --include='*.mk' '^[[:space:]]*OF_DEFAULT_KEYMASTER_VERSION[[:space:]]*[:?+]?=[[:space:]]*[^#[:space:]]+' "$dir"; then
@@ -229,8 +229,8 @@ jobs:
           for dir in "${SEARCH_DIRS[@]}"; do
             [ -d "$dir" ] || continue
             while IFS= read -r file; do
-              sed -i -E 's/^([[:space:]]*)TW_FORCE_KEYMASTER_VER[[:space:]]*[:?+]?=[[:space:]]*true([[:space:]]*.*)$/\1TW_FORCE_KEYMASTER_VER := false # auto-detect Keymaster (required default missing)/' "$file"
-            done < <(grep -RIlE --include='*.mk' '^[[:space:]]*TW_FORCE_KEYMASTER_VER[[:space:]]*[:?+]?=[[:space:]]*true([[:space:]]|$)' "$dir" || true)
+              sed -i -E 's/^([[:space:]]*)TW_FORCE_KEYMASTER_VER[[:space:]]*[:?+]?=.*$/\1# TW_FORCE_KEYMASTER_VER disabled: auto-detect Keymaster (required default missing)/' "$file"
+            done < <(grep -RIlE --include='*.mk' '^[[:space:]]*TW_FORCE_KEYMASTER_VER[[:space:]]*[:?+]?=[[:space:]]*[^#[:space:]]+' "$dir" || true)
           done
         elif [ "$HAS_FORCE" = true ]; then
           echo "Keymaster: force flag and default version are both configured."
