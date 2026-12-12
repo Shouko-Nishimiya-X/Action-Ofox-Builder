@@ -196,6 +196,48 @@ jobs:
         cd "$FOX_DIR_NAME"
         git clone "$COMMON_TREE_URL" -b "$COMMON_TREE_BRANCH" "./$COMMON_PATH"
 
+    - name: 🔐 Validate and normalize Keymaster settings
+      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+      env:
+        DEVICE_PATH: ${{ github.event.inputs.DEVICE_PATH }}
+        COMMON_PATH: ${{ github.event.inputs.COMMON_PATH }}
+        COMMON_TREE_URL: ${{ github.event.inputs.COMMON_TREE_URL }}
+      run: |
+        cd "$FOX_DIR_NAME"
+
+        SEARCH_DIRS=("$DEVICE_PATH")
+        if [ -n "$COMMON_TREE_URL" ] && [ -n "$COMMON_PATH" ] && [ -d "$COMMON_PATH" ]; then
+          SEARCH_DIRS+=("$COMMON_PATH")
+        fi
+
+        # TW_FORCE_KEYMASTER_VER=true is valid only when a non-empty
+        # OF_DEFAULT_KEYMASTER_VERSION is supplied by the device/common tree.
+        HAS_FORCE=false
+        HAS_DEFAULT=false
+        for dir in "${SEARCH_DIRS[@]}"; do
+          [ -d "$dir" ] || continue
+          if grep -RqsE --include='*.mk' '^[[:space:]]*TW_FORCE_KEYMASTER_VER[[:space:]]*[:?+]?=[[:space:]]*true([[:space:]]|$)' "$dir"; then
+            HAS_FORCE=true
+          fi
+          if grep -RqsE --include='*.mk' '^[[:space:]]*OF_DEFAULT_KEYMASTER_VERSION[[:space:]]*[:?+]?=[[:space:]]*[^#[:space:]]+' "$dir"; then
+            HAS_DEFAULT=true
+          fi
+        done
+
+        if [ "$HAS_FORCE" = true ] && [ "$HAS_DEFAULT" = false ]; then
+          echo "::warning::TW_FORCE_KEYMASTER_VER=true está activo pero el árbol no define OF_DEFAULT_KEYMASTER_VERSION. Se desactiva el forzado para permitir la detección automática de Keymaster."
+          for dir in "${SEARCH_DIRS[@]}"; do
+            [ -d "$dir" ] || continue
+            while IFS= read -r file; do
+              sed -i -E 's/^([[:space:]]*)TW_FORCE_KEYMASTER_VER[[:space:]]*[:?+]?=[[:space:]]*true([[:space:]]*.*)$/\1TW_FORCE_KEYMASTER_VER := false # auto-detect Keymaster (required default missing)/' "$file"
+            done < <(grep -RIlE --include='*.mk' '^[[:space:]]*TW_FORCE_KEYMASTER_VER[[:space:]]*[:?+]?=[[:space:]]*true([[:space:]]|$)' "$dir" || true)
+          done
+        elif [ "$HAS_FORCE" = true ]; then
+          echo "Keymaster: force flag and default version are both configured."
+        else
+          echo "Keymaster: automatic detection is enabled."
+        fi
+
     - name: 🩹 Patch sepolicy (permitir dominios permissive en build user)
       if: ${{ github.event.inputs.BUILD_VARIANT == 'user' && github.event.inputs.FORCE_USER_BUILD == 'true' }}
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
