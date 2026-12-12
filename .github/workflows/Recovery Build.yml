@@ -127,6 +127,12 @@ jobs:
         mkdir -p "$GITHUB_WORKSPACE/workspace"
         echo "workspace-folder=$GITHUB_WORKSPACE/workspace" >> "$GITHUB_OUTPUT"
 
+    - name: ☕ Install OpenJDK
+      uses: actions/setup-java@v5
+      with:
+        distribution: 'zulu'
+        java-version: '11'
+
     - name: ⚙️ Prepare the build environment
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
       run: |
@@ -138,12 +144,6 @@ jobs:
         sudo bash setup/android_build_env.sh
         sed -i 's/cd -/cd ../g' setup/install_android_sdk.sh
         sudo bash setup/install_android_sdk.sh
-
-    - name: ☕ Install OpenJDK
-      uses: actions/setup-java@v5
-      with:
-        distribution: 'zulu'
-        java-version: '11'
 
     - name: 🔑 Setup SSH Keys
       if: ${{ startsWith(github.event.inputs.SYNC_URL, 'git@') ||
@@ -244,24 +244,29 @@ jobs:
       run: |
         cd "$FOX_DIR_NAME/system/sepolicy"
 
-        # Localiza los archivos que contienen el chequeo de AOSP
+        # Algunas revisiones de OrangeFox/AOSP ya no contienen este control.
+        # En ese caso no se debe marcar el build como fallido ni fingir un parche.
         FILES=$(grep -rlF "permissive domains not allowed in user builds" . --include='*.mk' --include='Android.mk' || true)
-
         if [ -z "$FILES" ]; then
-          echo "::error::No se encontró el chequeo de dominios permissive en system/sepolicy"
-          exit 1
+          echo "::notice::No se encontró el control antiguo de dominios permissive; no hay parche sepolicy que aplicar en esta revisión."
+          exit 0
         fi
 
-        for f in $FILES; do
-          echo "Parcheando $f"
-          sed -i 's/= "user" -a -s/= "never" -a -s/g' "$f"
-        done
+        PATCHED=0
+        while IFS= read -r f; do
+          [ -n "$f" ] || continue
+          if grep -qF '= "user" -a -s' "$f"; then
+            sed -i 's/= "user" -a -s/= "never" -a -s/g' "$f"
+            if ! grep -qF '= "user" -a -s' "$f"; then
+              echo "Parche aplicado y verificado en $f"
+              PATCHED=$((PATCHED + 1))
+            fi
+          fi
+        done <<< "$FILES"
 
-        echo "Verificación:"
-        grep -rn '= "never" -a -s' . --include='*.mk' --include='Android.mk' || {
-          echo "::error::El parche no se aplicó, revisa el patrón del chequeo"
-          exit 1
-        }
+        if [ "$PATCHED" -eq 0 ]; then
+          echo "::warning::Se encontró el control sepolicy, pero no coincide con la expresión esperada; no se modificó el archivo. Revisa la política del árbol antes de forzar un build user."
+        fi
 
     - name: 🦊 Building recovery
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
