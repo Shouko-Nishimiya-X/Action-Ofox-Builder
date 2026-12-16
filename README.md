@@ -13,11 +13,11 @@ Este proyecto automatiza la compilación de OrangeFox Recovery utilizando GitHub
 | Fabricante       | TECNO              |
 | Modelo           | BG7                |
 | Recovery         | OrangeFox Recovery |
-| Versión          | R12.1 / OrangeFox  |
+| Versión          | 16.0 (por defecto), 14.1 o 12.1  |
 | Arquitectura     | ARM64              |
 | Plataforma       | MediaTek MT6765    |
 | Tipo de recovery | `vendor_boot`      |
-| Android base     | Android 12.1       |
+| Android base     | 16.0 / 14.1 / 12.1 |
 
 ---
 
@@ -26,8 +26,8 @@ Este proyecto automatiza la compilación de OrangeFox Recovery utilizando GitHub
 * 🦊 Compilación automática de OrangeFox.
 * ⚙️ GitHub Actions totalmente automatizado.
 * 📦 Generación de `vendor_boot.img`.
-* 📦 Generación de `OrangeFox-R12.0-Unofficial-BG7.zip`.
-* 💾 Generación de `OrangeFox-R12.0-Unofficial-BG7.img`.
+* 📦 Generación de `OrangeFox-R*-Unofficial-BG7.zip`.
+* 💾 Generación de `OrangeFox-R*-Unofficial-BG7.img`.
 * 🔧 Soporte para `fastbootd`.
 * 🚀 Compilación reproducible desde GitHub Actions.
 * 📋 Publicación automática de los archivos generados como artefactos/releases.
@@ -36,24 +36,9 @@ Este proyecto automatiza la compilación de OrangeFox Recovery utilizando GitHub
 
 ## 🏗️ Compilación
 
-El proyecto utiliza GitHub Actions para realizar la compilación.
-
-### 1. Clonar el repositorio
-
-```bash
-git clone https://github.com/Optimizadorww/Action-OFRP-Builder.git
-cd Action-OFRP-Builder
-```
-
-### 2. Ejecutar GitHub Actions
-
-Desde GitHub:
-
-**Actions → Recovery Build → Run workflow**
-
-Selecciona los parámetros disponibles y ejecuta el workflow.
-
-La compilación se realizará automáticamente en los servidores de GitHub Actions.
+1. Haz un fork o usa este repositorio.
+2. Abre **Actions → 🦊 Recovery Build → Run workflow**.
+3. Ajusta las opciones. Todas están explicadas en [OPCIONES.md](OPCIONES.md).
 
 ---
 
@@ -62,8 +47,8 @@ La compilación se realizará automáticamente en los servidores de GitHub Actio
 Al finalizar correctamente la compilación, se generan archivos similares a:
 
 ```text
-OrangeFox-R12.0-Unofficial-BG7.img
-OrangeFox-R12.0-Unofficial-BG7.zip
+OrangeFox-R*-Unofficial-BG7.img
+OrangeFox-R*-Unofficial-BG7.zip
 ramdisk.img
 vendor_boot.img
 ```
@@ -97,7 +82,7 @@ El uso de este proyecto es bajo tu propia responsabilidad.
 Action-OFRP-Builder/
 ├── .github/
 │   └── workflows/
-│       └── Recovery_Build.yml
+│       └── Recovery Build.yml
 ├── README.md
 └── ...
 ```
