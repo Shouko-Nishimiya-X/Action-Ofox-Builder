@@ -1,5 +1,9 @@
 # ⚙️ Todas las opciones del builder
 
+## Detección automática
+
+Basta con `device_tree_url`. La rama, la ruta, el codename, el producto, la versión, la imagen y el particionado se deducen del árbol. Si rellenas un campo, se usa tu valor. La versión se deduce de la rama o del nombre del producto; si no lo indican, se usa 12.1.
+
 ## Opciones del formulario (Actions → 🦊 Recovery Build → Run workflow)
 
 | Opción | Qué hace | Por defecto (BG7) |

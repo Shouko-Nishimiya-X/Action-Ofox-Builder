@@ -4,27 +4,27 @@ on:
   workflow_dispatch:
     inputs:
       device_tree_url:
-        description: "📱 Device tree: URL https del repositorio"
+        description: "📱 URL del device tree (lo demás se detecta solo)"
         type: string
         required: true
-        default: "https://github.com/Shouko-Nishimiya-X/recovery_device_tecno_BG7"
+        default: ""
       device_tree_branch:
-        description: "🌿 Rama del device tree (debe coincidir con el manifest)"
+        description: "🌿 Rama (vacío = rama por defecto del repo)"
         type: string
-        required: true
-        default: "fox_16.0"
+        required: false
+        default: ""
       device_path:
-        description: "📂 Ruta dentro del código fuente (device/marca/codename)"
+        description: "📂 device/marca/codename (vacío = automático)"
         type: string
-        required: true
-        default: "device/tecno/BG7"
+        required: false
+        default: ""
       device_name:
-        description: "📟 Codename del equipo"
+        description: "📟 Codename (vacío = automático)"
         type: string
-        required: true
-        default: "BG7"
+        required: false
+        default: ""
       makefile_name:
-        description: "📝 Producto lunch (vacío = twrp_CODENAME)"
+        description: "📝 Producto lunch (vacío = automático)"
         type: string
         required: false
         default: ""
@@ -34,29 +34,32 @@ on:
         required: false
         default: ""
       manifest_branch:
-        description: "🦊 Versión de OrangeFox / Android base"
+        description: "🦊 Versión de OrangeFox"
         type: choice
-        required: true
-        default: "16.0"
+        required: false
+        default: "auto"
         options:
+          - "auto"
           - "16.0"
           - "14.1"
           - "12.1"
       build_target:
-        description: "🎯 Imagen a compilar según tu equipo"
+        description: "🎯 Imagen a compilar"
         type: choice
-        required: true
-        default: "vendorboot"
+        required: false
+        default: "auto"
         options:
+          - "auto"
           - "vendorboot"
           - "recovery"
           - "boot"
       device_layout:
-        description: "🧱 Particionado del equipo"
+        description: "🧱 Particionado"
         type: choice
-        required: true
-        default: "virtual_ab"
+        required: false
+        default: "auto"
         options:
+          - "auto"
           - "virtual_ab"
           - "ab"
           - "a_only"
@@ -149,7 +152,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: orangefox-${{ inputs.device_name }}-${{ inputs.manifest_branch }}
+  group: orangefox-${{ inputs.device_tree_url }}-${{ inputs.device_tree_branch }}
   cancel-in-progress: false
 
 defaults:
@@ -157,16 +160,59 @@ defaults:
     shell: bash
 
 jobs:
-  build:
-    name: Build OrangeFox ${{ inputs.device_name }} (fox_${{ inputs.manifest_branch }})
+  detect:
+    name: 🔎 Detectar configuración
     if: github.repository_owner == github.actor
-    runs-on: ${{ inputs.manifest_branch == '12.1' && 'ubuntu-22.04' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
+    outputs:
+      tree_branch: ${{ steps.clone.outputs.tree_branch }}
+      device_path: ${{ steps.read.outputs.device_path }}
+      device_name: ${{ steps.read.outputs.device_name }}
+      makefile_name: ${{ steps.read.outputs.makefile_name }}
+      manifest_branch: ${{ steps.read.outputs.manifest_branch }}
+      build_target: ${{ steps.read.outputs.build_target }}
+      device_layout: ${{ steps.read.outputs.device_layout }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Clone device tree
+        id: clone
+        env:
+          TREE_URL: ${{ inputs.device_tree_url }}
+          IN_BRANCH: ${{ inputs.device_tree_branch }}
+        run: |
+          set -euo pipefail
+          [[ "${TREE_URL}" == https://* ]] || { echo "::error::Usa una URL https://"; exit 1; }
+          ARGS=(--depth=1)
+          if [[ -n "${IN_BRANCH}" ]]; then ARGS+=(--branch "${IN_BRANCH}"); fi
+          git clone "${ARGS[@]}" -- "${TREE_URL}" "${RUNNER_TEMP}/tree"
+          echo "tree_branch=$(git -C "${RUNNER_TEMP}/tree" branch --show-current)" >> "${GITHUB_OUTPUT}"
+
+      - name: Read device tree
+        id: read
+        env:
+          TREE_BRANCH: ${{ steps.clone.outputs.tree_branch }}
+          IN_PATH: ${{ inputs.device_path }}
+          IN_NAME: ${{ inputs.device_name }}
+          IN_MK: ${{ inputs.makefile_name }}
+          IN_MANIFEST: ${{ inputs.manifest_branch }}
+          IN_TARGET: ${{ inputs.build_target }}
+          IN_LAYOUT: ${{ inputs.device_layout }}
+        run: python3 scripts/detect.py "${RUNNER_TEMP}/tree"
+
+  build:
+    needs: detect
+    name: Build OrangeFox ${{ needs.detect.outputs.device_name }} (fox_${{ needs.detect.outputs.manifest_branch }})
+    if: github.repository_owner == github.actor
+    runs-on: ${{ needs.detect.outputs.manifest_branch == '12.1' && 'ubuntu-22.04' || 'ubuntu-24.04' }}
     timeout-minutes: 360
     env:
-      MANIFEST_BRANCH: ${{ inputs.manifest_branch }}
-      DEVICE_NAME: ${{ inputs.device_name }}
-      DEVICE_PATH: ${{ inputs.device_path }}
-      BUILD_TARGET: ${{ inputs.build_target }}
+      MANIFEST_BRANCH: ${{ needs.detect.outputs.manifest_branch }}
+      DEVICE_NAME: ${{ needs.detect.outputs.device_name }}
+      DEVICE_PATH: ${{ needs.detect.outputs.device_path }}
+      BUILD_TARGET: ${{ needs.detect.outputs.build_target }}
       GOCACHE: ${{ github.workspace }}/.go-build-cache
       DEBIAN_FRONTEND: noninteractive
 
@@ -268,9 +314,9 @@ jobs:
             ${{ steps.ws.outputs.fox_dir }}/out/ccache-of
             ${{ github.workspace }}/.go-build-cache
             ${{ steps.ws.outputs.fox_dir }}/out/soong/.bootstrap
-          key: ofox-${{ inputs.manifest_branch }}-${{ inputs.device_name }}-${{ github.run_id }}
+          key: ofox-${{ needs.detect.outputs.manifest_branch }}-${{ needs.detect.outputs.device_name }}-${{ github.run_id }}
           restore-keys: |
-            ofox-${{ inputs.manifest_branch }}-${{ inputs.device_name }}-
+            ofox-${{ needs.detect.outputs.manifest_branch }}-${{ needs.detect.outputs.device_name }}-
 
       - name: Install OrangeFox build dependencies
         run: |
@@ -352,7 +398,7 @@ jobs:
         env:
           FOX_DIR: ${{ steps.ws.outputs.fox_dir }}
           TREE_URL: ${{ inputs.device_tree_url }}
-          TREE_BRANCH: ${{ inputs.device_tree_branch }}
+          TREE_BRANCH: ${{ needs.detect.outputs.tree_branch }}
           COMMON_TREE: ${{ inputs.common_tree }}
         run: |
           set -euo pipefail
@@ -450,8 +496,8 @@ jobs:
       - name: Build OrangeFox recovery image
         env:
           FOX_DIR: ${{ steps.ws.outputs.fox_dir }}
-          IN_MK: ${{ inputs.makefile_name }}
-          IN_LAYOUT: ${{ inputs.device_layout }}
+          IN_MK: ${{ needs.detect.outputs.makefile_name }}
+          IN_LAYOUT: ${{ needs.detect.outputs.device_layout }}
           IN_VARIANT: ${{ inputs.build_variant }}
           IN_FORCE_USER: ${{ inputs.force_user_build }}
           IN_TYPE: ${{ inputs.build_type }}
@@ -521,6 +567,7 @@ jobs:
 
           set +u
           source build/envsetup.sh
+          if [[ -f "${GITHUB_WORKSPACE}/maintainer.png" ]]; then export OF_MAINTAINER_AVATAR="${GITHUB_WORKSPACE}/maintainer.png"; fi
           case "${MANIFEST_BRANCH}" in
             16.0) lunch "${MK}-bp2a-${VARIANT}" || lunch "${MK}-${VARIANT}" ;;
             14.1) lunch "${MK}-ap2a-${VARIANT}" || lunch "${MK}-${VARIANT}" ;;
@@ -561,7 +608,7 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: OrangeFox-${{ inputs.device_name }}-fox_${{ inputs.manifest_branch }}-${{ steps.ws.outputs.short_sha }}-${{ steps.ws.outputs.build_date }}
+          name: OrangeFox-${{ needs.detect.outputs.device_name }}-fox_${{ needs.detect.outputs.manifest_branch }}-${{ steps.ws.outputs.short_sha }}-${{ steps.ws.outputs.build_date }}
           path: ${{ github.workspace }}/artifacts/*
           retention-days: 14
 
@@ -569,7 +616,7 @@ jobs:
         if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: build-logs-${{ inputs.device_name }}-${{ steps.ws.outputs.short_sha }}
+          name: build-logs-${{ needs.detect.outputs.device_name }}-${{ steps.ws.outputs.short_sha }}
           path: |
             ${{ github.workspace }}/build.log
             ${{ steps.ws.outputs.fox_dir }}/out/error.log
