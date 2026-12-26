@@ -63,65 +63,52 @@ on:
           - "virtual_ab"
           - "ab"
           - "a_only"
-      build_variant:
-        description: "🛠️ Variante Android (eng = más depuración)"
-        type: choice
-        required: true
-        default: "eng"
-        options:
-          - "eng"
-          - "userdebug"
-          - "user"
-      force_user_build:
-        description: "🔒 Con variante user: parchear sepolicy (si no, usa userdebug)"
-        type: boolean
-        required: false
-        default: false
       build_type:
-        description: "🏷️ Etiqueta de la release (FOX_BUILD_TYPE)"
+        description: "🏷️ Etiqueta de la release (auto = detectar del device tree)"
         type: choice
-        required: true
-        default: "Unofficial"
+        required: false
+        default: "auto"
         options:
+          - "auto"
           - "Unofficial"
           - "Beta"
           - "Alpha"
           - "Stable"
       fox_variant:
-        description: "🔖 Sufijo de variante (FOX_VARIANT)"
+        description: "🔖 Sufijo de variante FOX_VARIANT (vacío = automático del device tree)"
         type: string
         required: false
-        default: "FBEv2"
+        default: ""
       patch_version:
         description: "🔢 Número de parche del mantenedor (vacío = ninguno)"
         type: string
         required: false
         default: ""
       maintainer:
-        description: "👤 Nombre del mantenedor (OF_MAINTAINER)"
+        description: "👤 Mantenedor OF_MAINTAINER (vacío = automático del device tree)"
         type: string
-        required: true
-        default: "Ryuu"
+        required: false
+        default: ""
       extra_binaries:
-        description: "🧰 Incluir bash, tar, sed, lz4, zstd, xz y demás"
+        description: "🧰 Forzar bash, tar, sed, lz4, zstd, xz (false = respetar device tree)"
         type: boolean
         required: false
-        default: true
+        default: false
       app_manager:
-        description: "📦 Incluir gestor de apps"
+        description: "📦 Forzar gestor de apps (false = respetar device tree)"
         type: boolean
         required: false
-        default: true
+        default: false
       delete_aromafm:
-        description: "🗑️ Quitar AromaFM (ahorra espacio)"
+        description: "🗑️ Forzar quitar AromaFM (false = respetar device tree)"
         type: boolean
         required: false
-        default: true
+        default: false
       vanilla_build:
-        description: "🍦 Build vanilla (sin extras específicos de MIUI)"
+        description: "🍦 Forzar build vanilla (false = respetar device tree)"
         type: boolean
         required: false
-        default: true
+        default: false
       extra_flags:
         description: "⚙️ Más flags separados por espacio (ej: OF_SCREEN_H=2400 OF_FLASHLIGHT_ENABLE=1)"
         type: string
@@ -172,6 +159,9 @@ jobs:
       manifest_branch: ${{ steps.read.outputs.manifest_branch }}
       build_target: ${{ steps.read.outputs.build_target }}
       device_layout: ${{ steps.read.outputs.device_layout }}
+      maintainer: ${{ steps.read.outputs.maintainer }}
+      fox_variant: ${{ steps.read.outputs.fox_variant }}
+      build_type: ${{ steps.read.outputs.build_type }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -200,6 +190,9 @@ jobs:
           IN_MANIFEST: ${{ inputs.manifest_branch }}
           IN_TARGET: ${{ inputs.build_target }}
           IN_LAYOUT: ${{ inputs.device_layout }}
+          IN_MAINTAINER: ${{ inputs.maintainer }}
+          IN_FOXVAR: ${{ inputs.fox_variant }}
+          IN_TYPE: ${{ inputs.build_type }}
         run: python3 scripts/detect.py "${RUNNER_TEMP}/tree"
 
   build:
@@ -277,10 +270,10 @@ jobs:
           if [ "$(stat -c %d /mnt)" != "$(stat -c %d /)" ]; then
             SWAPFILE=/mnt/swapfile
           fi
-          SWAP_SIZE=32
+          SWAP_SIZE=16
           AVAIL=$(df -BG --output=avail "$(dirname "${SWAPFILE}")" | tail -1 | tr -dc '0-9')
-          if [ "${AVAIL:-0}" -lt 40 ]; then
-            SWAP_SIZE=24
+          if [ "${AVAIL:-0}" -lt 30 ]; then
+            SWAP_SIZE=12
           fi
 
           sudo swapoff -a || true
@@ -451,17 +444,6 @@ jobs:
             grep -rlE --include='*.mk' '^\s*TW_FORCE_KEYMASTER_VER' . | xargs sed -i -E 's/^(\s*TW_FORCE_KEYMASTER_VER.*)$/# \1/'
           fi
 
-      - name: Patch sepolicy for user builds
-        if: ${{ inputs.build_variant == 'user' && inputs.force_user_build }}
-        env:
-          FOX_DIR: ${{ steps.ws.outputs.fox_dir }}
-        run: |
-          set -euo pipefail
-          cd "${FOX_DIR}/system/sepolicy"
-          FILES=$(grep -rlF "permissive domains not allowed in user builds" . --include='*.mk' || true)
-          if [[ -z "${FILES}" ]]; then echo "::notice::No hay control que parchear."; exit 0; fi
-          sed -i 's/= "user" -a -s/= "never" -a -s/g' ${FILES}
-
       - name: Apply non-fatal Soong memory tuning patch
         env:
           FOX_DIR: ${{ steps.ws.outputs.fox_dir }}
@@ -498,12 +480,10 @@ jobs:
           FOX_DIR: ${{ steps.ws.outputs.fox_dir }}
           IN_MK: ${{ needs.detect.outputs.makefile_name }}
           IN_LAYOUT: ${{ needs.detect.outputs.device_layout }}
-          IN_VARIANT: ${{ inputs.build_variant }}
-          IN_FORCE_USER: ${{ inputs.force_user_build }}
-          IN_TYPE: ${{ inputs.build_type }}
-          IN_FOXVAR: ${{ inputs.fox_variant }}
+          IN_TYPE: ${{ needs.detect.outputs.build_type }}
+          IN_FOXVAR: ${{ needs.detect.outputs.fox_variant }}
           IN_PATCH: ${{ inputs.patch_version }}
-          IN_MAINTAINER: ${{ inputs.maintainer }}
+          IN_MAINTAINER: ${{ needs.detect.outputs.maintainer }}
           IN_BINARIES: ${{ inputs.extra_binaries }}
           IN_APPMGR: ${{ inputs.app_manager }}
           IN_NOAROMA: ${{ inputs.delete_aromafm }}
@@ -517,9 +497,9 @@ jobs:
           export LC_ALL="C.UTF-8"
           export ALLOW_MISSING_DEPENDENCIES=true
           export FOX_BUILD_DEVICE="${DEVICE_NAME}"
-          export FOX_BUILD_TYPE="${IN_TYPE}"
-          export FOX_VARIANT="${IN_FOXVAR}"
-          export OF_MAINTAINER="${IN_MAINTAINER}"
+          if [[ -n "${IN_TYPE}" ]]; then export FOX_BUILD_TYPE="${IN_TYPE}"; fi
+          if [[ -n "${IN_FOXVAR}" ]]; then export FOX_VARIANT="${IN_FOXVAR}"; fi
+          if [[ -n "${IN_MAINTAINER}" ]]; then export OF_MAINTAINER="${IN_MAINTAINER}"; fi
           if [[ -n "${IN_PATCH}" ]]; then export FOX_MAINTAINER_PATCH_VERSION="${IN_PATCH}"; fi
 
           if [[ "${IN_LAYOUT}" != "a_only" ]]; then export FOX_AB_DEVICE=1; fi
@@ -554,25 +534,28 @@ jobs:
           fi
 
           export _JAVA_OPTIONS="-Xmx4g"
-          export GOMEMLIMIT="11GiB"
+          export GOMEMLIMIT="8GiB"
           export GOGC="50"
           export GOMAXPROCS="2"
 
-          VARIANT="${IN_VARIANT}"
-          if [[ "${VARIANT}" == "user" && "${IN_FORCE_USER}" != "true" ]]; then
-            echo "::warning::'user' no admite dominios permissive; se usa userdebug."
-            VARIANT="userdebug"
-          fi
+          VARIANT="user"
           MK="${IN_MK:-twrp_${DEVICE_NAME}}"
 
           set +u
           source build/envsetup.sh
-          if [[ -f "${GITHUB_WORKSPACE}/maintainer.png" ]]; then export OF_MAINTAINER_AVATAR="${GITHUB_WORKSPACE}/maintainer.png"; fi
+          if [[ -f "${FOX_DIR}/${DEVICE_PATH}/maintainer.png" ]]; then
+            export OF_MAINTAINER_AVATAR="${FOX_DIR}/${DEVICE_PATH}/maintainer.png"
+          fi
           case "${MANIFEST_BRANCH}" in
             16.0) lunch "${MK}-bp2a-${VARIANT}" || lunch "${MK}-${VARIANT}" ;;
             14.1) lunch "${MK}-ap2a-${VARIANT}" || lunch "${MK}-${VARIANT}" ;;
             *)    lunch "${MK}-${VARIANT}" ;;
           esac
+          if [[ "${TARGET_BUILD_VARIANT:-}" != "user" ]]; then
+            echo "::error::La variante compilada no es 'user' (obtenido: ${TARGET_BUILD_VARIANT:-vacío})."
+            exit 1
+          fi
+          echo "=== Compilando variante real: ${TARGET_BUILD_VARIANT} (${MK}) ==="
           mka -j"$(nproc)" adbd "${BUILD_TARGET}image" 2>&1 | tee "${GITHUB_WORKSPACE}/build.log"
 
       - name: Collect artifacts and checksums
@@ -629,9 +612,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BUILD_DATE: ${{ steps.ws.outputs.build_date }}
           SHORT_SHA: ${{ steps.ws.outputs.short_sha }}
-          BUILD_TYPE: ${{ inputs.build_type }}
-          VARIANT: ${{ inputs.fox_variant }}
-          MAINTAINER: ${{ inputs.maintainer }}
+          BUILD_TYPE: ${{ needs.detect.outputs.build_type }}
+          VARIANT: ${{ needs.detect.outputs.fox_variant }}
+          MAINTAINER: ${{ needs.detect.outputs.maintainer }}
         run: |
           set -euo pipefail
           TAG="ofox-${DEVICE_NAME}-${BUILD_DATE}-${GITHUB_RUN_NUMBER}"
