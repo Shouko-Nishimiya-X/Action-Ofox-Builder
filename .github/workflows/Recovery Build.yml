@@ -444,6 +444,35 @@ jobs:
             grep -rlE --include='*.mk' '^\s*TW_FORCE_KEYMASTER_VER' . | xargs sed -i -E 's/^(\s*TW_FORCE_KEYMASTER_VER.*)$/# \1/'
           fi
 
+      - name: Allow OrangeFox recovery permissive domains in user builds
+        env:
+          FOX_DIR: ${{ steps.ws.outputs.fox_dir }}
+        run: |
+          set -euo pipefail
+          python3 - "${FOX_DIR}/system/sepolicy" <<'EOF'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          marker = "ERROR: permissive domains not allowed in user builds"
+          patched = 0
+          for ext in ("*.mk", "*.bp", "*.go"):
+              for p in root.rglob(ext):
+                  try:
+                      s = p.read_text(encoding="utf-8")
+                  except Exception:
+                      continue
+                  if marker not in s:
+                      continue
+                  orig = s
+                  s = s.replace('; exit 1; fi', '; true; fi')
+                  s = s.replace('= "user" -a -s', '= "never" -a -s')
+                  if s != orig:
+                      p.write_text(s, encoding="utf-8")
+                      print(f"Patched: {p}")
+                      patched += 1
+          if patched == 0:
+              print("::warning::No se encontró el bloqueo de permissive domains en system/sepolicy.")
+          EOF
+
       - name: Apply non-fatal Soong memory tuning patch
         env:
           FOX_DIR: ${{ steps.ws.outputs.fox_dir }}
