@@ -85,7 +85,7 @@ on:
         required: false
         default: ""
       maintainer:
-        description: "👤 Mantenedor OF_MAINTAINER (vacío = automático del device tree)"
+        description: "👤 Mantenedor OF_MAINTAINER (vacío = usuario de GitHub)"
         type: string
         required: false
         default: ""
@@ -504,6 +504,35 @@ jobs:
           print("Patched Soong invocationEnv for GOMEMLIMIT/GOGC/GOMAXPROCS")
           EOF
 
+      - name: Override maintainer and fetch GitHub avatar
+        id: maint
+        env:
+          FOX_DIR: ${{ steps.ws.outputs.fox_dir }}
+          IN_MAINTAINER: ${{ inputs.maintainer }}
+          GH_ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          MAINT="${IN_MAINTAINER:-${GH_ACTOR}}"
+          echo "name=${MAINT}" >> "${GITHUB_OUTPUT}"
+
+          # Override hardcoded OF_MAINTAINER in cloned device tree makefiles
+          cd "${FOX_DIR}/${DEVICE_PATH}"
+          grep -rlE --include='*.mk' '^\s*OF_MAINTAINER\s*[:?]?=' . | while read -r mk; do
+            sed -i -E "s/^(\s*OF_MAINTAINER\s*)[:?]?=.*/\1:= ${MAINT}/" "${mk}"
+          done
+
+          # Fetch GitHub profile picture for the actor as OF_MAINTAINER_AVATAR
+          AVATAR="${GITHUB_WORKSPACE}/maintainer_avatar.png"
+          if curl -fsSL --connect-timeout 10 --max-time 30 "https://github.com/${GH_ACTOR}.png?size=512" -o "${AVATAR}" && [[ -s "${AVATAR}" ]]; then
+            echo "avatar=${AVATAR}" >> "${GITHUB_OUTPUT}"
+            echo "Using GitHub avatar for ${GH_ACTOR}"
+          elif [[ -f "${FOX_DIR}/${DEVICE_PATH}/maintainer.png" ]]; then
+            echo "avatar=${FOX_DIR}/${DEVICE_PATH}/maintainer.png" >> "${GITHUB_OUTPUT}"
+            echo "Using fallback maintainer.png from device tree"
+          else
+            echo "avatar=" >> "${GITHUB_OUTPUT}"
+          fi
+
       - name: Build OrangeFox recovery image
         env:
           FOX_DIR: ${{ steps.ws.outputs.fox_dir }}
@@ -512,7 +541,8 @@ jobs:
           IN_TYPE: ${{ needs.detect.outputs.build_type }}
           IN_FOXVAR: ${{ needs.detect.outputs.fox_variant }}
           IN_PATCH: ${{ inputs.patch_version }}
-          IN_MAINTAINER: ${{ needs.detect.outputs.maintainer }}
+          IN_MAINTAINER: ${{ steps.maint.outputs.name }}
+          IN_AVATAR: ${{ steps.maint.outputs.avatar }}
           IN_BINARIES: ${{ inputs.extra_binaries }}
           IN_APPMGR: ${{ inputs.app_manager }}
           IN_NOAROMA: ${{ inputs.delete_aromafm }}
@@ -572,8 +602,8 @@ jobs:
 
           set +u
           source build/envsetup.sh
-          if [[ -f "${FOX_DIR}/${DEVICE_PATH}/maintainer.png" ]]; then
-            export OF_MAINTAINER_AVATAR="${FOX_DIR}/${DEVICE_PATH}/maintainer.png"
+          if [[ -n "${IN_AVATAR}" && -f "${IN_AVATAR}" ]]; then
+            export OF_MAINTAINER_AVATAR="${IN_AVATAR}"
           fi
           case "${MANIFEST_BRANCH}" in
             16.0) lunch "${MK}-bp2a-${VARIANT}" || lunch "${MK}-${VARIANT}" ;;
@@ -643,7 +673,7 @@ jobs:
           SHORT_SHA: ${{ steps.ws.outputs.short_sha }}
           BUILD_TYPE: ${{ needs.detect.outputs.build_type }}
           VARIANT: ${{ needs.detect.outputs.fox_variant }}
-          MAINTAINER: ${{ needs.detect.outputs.maintainer }}
+          MAINTAINER: ${{ steps.maint.outputs.name }}
         run: |
           set -euo pipefail
           TAG="ofox-${DEVICE_NAME}-${BUILD_DATE}-${GITHUB_RUN_NUMBER}"
