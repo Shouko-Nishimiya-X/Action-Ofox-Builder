@@ -280,12 +280,12 @@ jobs:
           sudo rm -f /swapfile /mnt/swapfile
           sudo fallocate -l "${SWAP_SIZE}G" "${SWAPFILE}" || sudo dd if=/dev/zero of="${SWAPFILE}" bs=1M count=$((SWAP_SIZE * 1024)) status=none
           sudo chmod 600 "${SWAPFILE}"
-          sudo mkswap -q "${SWAPFILE}" >/dev/null
+          sudo mkswap "${SWAPFILE}" >/dev/null
           sudo swapon -p 10 "${SWAPFILE}"
 
           if sudo modprobe zram 2>/dev/null && [ -e /dev/zram0 ]; then
             echo 6G | sudo tee /sys/block/zram0/disksize >/dev/null || true
-            sudo mkswap -q /dev/zram0 >/dev/null 2>&1 || true
+            sudo mkswap /dev/zram0 >/dev/null 2>&1 || true
             sudo swapon -p 100 /dev/zram0 2>/dev/null || true
           fi
 
